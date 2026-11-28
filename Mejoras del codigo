@@ -1,0 +1,277 @@
+import tkinter as tk
+import random
+import time
+
+# 1. Configuración general de la ventana y variables base
+ANCHO = 400
+ALTO = 500
+
+ventana = tk.Tk()
+ventana.title("Esquiva los Bloques - Edición Mejorada")
+ventana.resizable(False, False)
+
+# Lienzo principal donde se dibujan todos los elementos del juego
+canvas = tk.Canvas(ventana, width=ANCHO, height=ALTO, bg="#11111b", highlightthickness=0)
+canvas.pack()
+
+# Variables de estado de la partida
+puntuacion = 0
+record = 0
+vidas = 3
+invencible_hasta = 0.0  # Marca de tiempo para evitar perder varias vidas seguidas
+juego_terminado = False
+
+# Listas de objetos activos en pantalla
+obstaculos = []
+monedas = []
+teclas = {"Left": False, "Right": False}
+
+# 2. Interfaz de marcador (puntos, récord y vidas)
+texto_puntos = canvas.create_text(
+    15, 22, anchor="w", text="Puntos: 0", fill="#cdd6f4", font=("Arial", 12, "bold")
+)
+texto_record = canvas.create_text(
+    ANCHO // 2, 22, anchor="center", text="Récord: 0", fill="#f9e2af", font=("Arial", 12, "bold")
+)
+texto_vidas = canvas.create_text(
+    ANCHO - 15, 22, anchor="e", text="Vidas: ♥♥♥", fill="#a6e3a1", font=("Arial", 12, "bold")
+)
+
+# 3. Creación y control del jugador
+jugador_x = 180
+jugador_y = 450
+jugador_ancho = 42
+jugador_alto = 20
+velocidad_jugador = 7.5
+
+jugador = canvas.create_rectangle(
+    jugador_x,
+    jugador_y,
+    jugador_x + jugador_ancho,
+    jugador_y + jugador_alto,
+    fill="#a6e3a1",
+    outline="#ffffff",
+    width=1
+)
+
+def presionar_tecla(evento):
+    # Registra cuando se presiona una flecha
+    if evento.keysym in teclas:
+        teclas[evento.keysym] = True
+
+def soltar_tecla(evento):
+    # Registra cuando se suelta una flecha
+    if evento.keysym in teclas:
+        teclas[evento.keysym] = False
+
+ventana.bind("<KeyPress>", presionar_tecla)
+ventana.bind("<KeyRelease>", soltar_tecla)
+
+def actualizar_hud():
+    # Actualiza los textos superiores de puntos, récord y corazones
+    canvas.itemconfig(texto_puntos, text=f"Puntos: {puntuacion}")
+    canvas.itemconfig(texto_record, text=f"Récord: {record}")
+    corazones = "♥" * max(0, vidas)
+    canvas.itemconfig(texto_vidas, text=f"Vidas: {corazones}")
+
+# 4. Generación de obstáculos (normales y rápidos)
+def crear_obstaculo():
+    if juego_terminado:
+        return
+
+    # 25% de probabilidad de que salga un bloque rápido de color naranja
+    es_rapido = random.random() < 0.25
+    ancho_obs = random.randint(28, 55) if es_rapido else random.randint(38, 90)
+    alto_obs = 18 if es_rapido else 22
+    x_obs = random.randint(0, ANCHO - ancho_obs)
+    y_obs = -25
+
+    multiplicador_vel = 1.45 if es_rapido else 1.0
+    color_obs = "#fab387" if es_rapido else "#f38ba8"
+    velocidad_obs = (3.4 + puntuacion * 0.10) * multiplicador_vel
+
+    rect = canvas.create_rectangle(
+        x_obs, y_obs, x_obs + ancho_obs, y_obs + alto_obs,
+        fill=color_obs, outline=""
+    )
+    obstaculos.append({"id": rect, "velocidad": velocidad_obs})
+
+    # Reduce poco a poco el tiempo entre bloques conforme suben los puntos
+    intervalo = max(320, 820 - puntuacion * 12)
+    ventana.after(intervalo, crear_obstaculo)
+
+# 5. Generación de monedas coleccionables (+3 puntos)
+def crear_moneda():
+    if juego_terminado:
+        return
+
+    radio = 9
+    x_centro = random.randint(radio + 10, ANCHO - radio - 10)
+    y_centro = -15
+    velocidad_moneda = 3.2 + (puntuacion * 0.06)
+
+    ovalo = canvas.create_oval(
+        x_centro - radio, y_centro - radio,
+        x_centro + radio, y_centro + radio,
+        fill="#f9e2af", outline="#fab387", width=2
+    )
+    monedas.append({"id": ovalo, "velocidad": velocidad_moneda})
+
+    # Aparece una moneda cada cierto intervalo aleatorio
+    ventana.after(random.randint(2200, 3800), crear_moneda)
+
+# 6. Manejo de choque y fin del juego
+def recibir_golpe():
+    global vidas, invencible_hasta, juego_terminado
+
+    ahora = time.time()
+    # Si aún tiene invencibilidad temporal, ignora el choque
+    if ahora < invencible_hasta:
+        return
+
+    vidas -= 1
+    invencible_hasta = ahora + 1.2  # 1.2 segundos de invencibilidad tras ser golpeado
+    actualizar_hud()
+
+    if vidas <= 0:
+        juego_terminado = True
+        canvas.create_rectangle(40, 175, ANCHO - 40, 315, fill="#1e1e2e", outline="#89b4fa", width=2)
+        canvas.create_text(
+            ANCHO // 2, ALTO // 2 - 28,
+            text="¡GAME OVER!",
+            fill="#f38ba8",
+            font=("Arial", 24, "bold")
+        )
+        canvas.create_text(
+            ANCHO // 2, ALTO // 2 + 18,
+            text=f"Puntos: {puntuacion}  |  Récord: {record}\nPresiona 'R' para jugar de nuevo",
+            fill="#cdd6f4",
+            font=("Arial", 12),
+            justify="center"
+        )
+
+# 7. Bucle principal de movimiento, colisiones y puntuación
+def actualizar_juego():
+    global puntuacion, record
+
+    if juego_terminado:
+        return
+
+    ahora = time.time()
+    coords_jug = canvas.coords(jugador)
+
+    # Mover jugador dentro de los límites laterales
+    if teclas["Left"] and coords_jug[0] > 0:
+        canvas.move(jugador, -velocidad_jugador, 0)
+    if teclas["Right"] and coords_jug[2] < ANCHO:
+        canvas.move(jugador, velocidad_jugador, 0)
+
+    # Efecto visual de parpadeo cuando el jugador es invencible
+    if ahora < invencible_hasta:
+        estado = "hidden" if int(ahora * 15) % 2 == 0 else "normal"
+        canvas.itemconfig(jugador, state=estado)
+    else:
+        canvas.itemconfig(jugador, state="normal")
+
+    coords_jug = canvas.coords(jugador)
+
+    # Actualizar obstáculos
+    for obs in obstaculos[:]:
+        canvas.move(obs["id"], 0, obs["velocidad"])
+        coords_obs = canvas.coords(obs["id"])
+
+        colision_obs = (
+            coords_jug[0] < coords_obs[2] and
+            coords_jug[2] > coords_obs[0] and
+            coords_jug[1] < coords_obs[3] and
+            coords_jug[3] > coords_obs[1]
+        )
+
+        if colision_obs:
+            canvas.delete(obs["id"])
+            obstaculos.remove(obs)
+            recibir_golpe()
+            if juego_terminado:
+                return
+            continue
+
+        # Si esquiva el bloque y sale abajo, suma 1 punto
+        if coords_obs[1] > ALTO:
+            canvas.delete(obs["id"])
+            obstaculos.remove(obs)
+            puntuacion += 1
+            if puntuacion > record:
+                record = puntuacion
+            actualizar_hud()
+
+    # Actualizar monedas
+    for mon in monedas[:]:
+        canvas.move(mon["id"], 0, mon["velocidad"])
+        coords_mon = canvas.coords(mon["id"])
+
+        colision_mon = (
+            coords_jug[0] < coords_mon[2] and
+            coords_jug[2] > coords_mon[0] and
+            coords_jug[1] < coords_mon[3] and
+            coords_jug[3] > coords_mon[1]
+        )
+
+        if colision_mon:
+            canvas.delete(mon["id"])
+            monedas.remove(mon)
+            puntuacion += 3  # Bonus por recoger la moneda
+            if puntuacion > record:
+                record = puntuacion
+            actualizar_hud()
+            continue
+
+        if coords_mon[1] > ALTO:
+            canvas.delete(mon["id"])
+            monedas.remove(mon)
+
+    ventana.after(16, actualizar_juego)
+
+# 8. Reinicio de partida conservando el récord
+def reiniciar_juego(evento):
+    global puntuacion, vidas, invencible_hasta, juego_terminado, obstaculos, monedas
+
+    if not juego_terminado:
+        return
+
+    # Borra objetos del lienzo y reinicia listas
+    for obs in obstaculos:
+        canvas.delete(obs["id"])
+    for mon in monedas:
+        canvas.delete(mon["id"])
+    obstaculos = []
+    monedas = []
+
+    puntuacion = 0
+    vidas = 3
+    invencible_hasta = 0.0
+    juego_terminado = False
+
+    # Restaura posición y apariencia del jugador
+    canvas.coords(jugador, jugador_x, jugador_y, jugador_x + jugador_ancho, jugador_y + jugador_alto)
+    canvas.itemconfig(jugador, state="normal")
+
+    # Elimina el cartel de Game Over conservando el HUD y al jugador
+    elementos_fijos = {jugador, texto_puntos, texto_record, texto_vidas}
+    for item in canvas.find_all():
+        if item not in elementos_fijos:
+            canvas.delete(item)
+
+    actualizar_hud()
+    crear_obstaculo()
+    crear_moneda()
+    actualizar_juego()
+
+ventana.bind("r", reiniciar_juego)
+ventana.bind("R", reiniciar_juego)
+
+# 9. Arranque inicial del juego
+actualizar_hud()
+crear_obstaculo()
+crear_moneda()
+actualizar_juego()
+ventana.mainloop()
