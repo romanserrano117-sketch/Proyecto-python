@@ -1,0 +1,159 @@
+import tkinter as tk
+import random
+
+# Configuración de la ventana
+ANCHO = 400
+ALTO = 500
+
+ventana = tk.Tk()
+ventana.title("Esquiva los Bloques - Python")
+ventana.resizable(False, False)
+
+canvas = tk.Canvas(ventana, width=ANCHO, height=ALTO, bg="#11111b", highlightthickness=0)
+canvas.pack()
+
+# Variables del juego
+puntuacion = 0
+juego_terminado = False
+obstaculos = []
+teclas = {"Left": False, "Right": False}
+
+# Texto de puntuación
+texto_puntos = canvas.create_text(
+    70, 25, text="Puntos: 0", fill="#cdd6f4", font=("Arial", 14, "bold")
+)
+
+# Jugador (rectángulo verde)
+jugador_x = 180
+jugador_y = 450
+jugador_ancho = 40
+jugador_alto = 20
+velocidad_jugador = 7
+
+jugador = canvas.create_rectangle(
+    jugador_x,
+    jugador_y,
+    jugador_x + jugador_ancho,
+    jugador_y + jugador_alto,
+    fill="#a6e3a1",
+    outline=""
+)
+
+# Controles del teclado
+def presionar_tecla(evento):
+    if evento.keysym in teclas:
+        teclas[evento.keysym] = True
+
+def soltar_tecla(evento):
+    if evento.keysym in teclas:
+        teclas[evento.keysym] = False
+
+ventana.bind("<KeyPress>", presionar_tecla)
+ventana.bind("<KeyRelease>", soltar_tecla)
+
+# Crear obstáculos
+def crear_obstaculo():
+    if juego_terminado:
+        return
+
+    ancho_obs = random.randint(35, 90)
+    alto_obs = 20
+    x_obs = random.randint(0, ANCHO - ancho_obs)
+    y_obs = -20
+    velocidad_obs = 3.5 + (puntuacion * 0.12)
+
+    rect = canvas.create_rectangle(
+        x_obs, y_obs, x_obs + ancho_obs, y_obs + alto_obs,
+        fill="#f38ba8", outline=""
+    )
+    obstaculos.append({"id": rect, "velocidad": velocidad_obs})
+
+    # Programar el siguiente obstáculo (se vuelve un poco más rápido con los puntos)
+    intervalo = max(350, 850 - puntuacion * 15)
+    ventana.after(intervalo, crear_obstaculo)
+
+# Bucle principal del juego
+def actualizar_juego():
+    global puntuacion, juego_terminado
+
+    if juego_terminado:
+        return
+
+    # Mover jugador
+    coords_jug = canvas.coords(jugador)
+    if teclas["Left"] and coords_jug[0] > 0:
+        canvas.move(jugador, -velocidad_jugador, 0)
+    if teclas["Right"] and coords_jug[2] < ANCHO:
+        canvas.move(jugador, velocidad_jugador, 0)
+
+    coords_jug = canvas.coords(jugador)
+
+    # Mover obstáculos y revisar colisiones
+    for obs in obstaculos[:]:
+        canvas.move(obs["id"], 0, obs["velocidad"])
+        coords_obs = canvas.coords(obs["id"])
+
+        # Detectar colisión
+        colision = (
+            coords_jug[0] < coords_obs[2] and
+            coords_jug[2] > coords_obs[0] and
+            coords_jug[1] < coords_obs[3] and
+            coords_jug[3] > coords_obs[1]
+        )
+
+        if colision:
+            juego_terminado = True
+            canvas.create_text(
+                ANCHO // 2, ALTO // 2 - 20,
+                text="¡PERDISTE!",
+                fill="#f38ba8",
+                font=("Arial", 26, "bold")
+            )
+            canvas.create_text(
+                ANCHO // 2, ALTO // 2 + 20,
+                text=f"Puntuación final: {puntuacion}\nPresiona 'R' para reiniciar",
+                fill="#cdd6f4",
+                font=("Arial", 13),
+                justify="center"
+            )
+            return
+
+        # Sumar punto si sale de la pantalla
+        if coords_obs[1] > ALTO:
+            canvas.delete(obs["id"])
+            obstaculos.remove(obs)
+            puntuacion += 1
+            canvas.itemconfig(texto_puntos, text=f"Puntos: {puntuacion}")
+
+    ventana.after(16, actualizar_juego)
+
+# Reiniciar juego con la tecla 'R'
+def reiniciar_juego(evento):
+    global puntuacion, juego_terminado, obstaculos
+    if not juego_terminado:
+        return
+
+    for obs in obstaculos:
+        canvas.delete(obs["id"])
+    obstaculos = []
+
+    puntuacion = 0
+    juego_terminado = False
+    canvas.itemconfig(texto_puntos, text="Puntos: 0")
+    canvas.coords(jugador, jugador_x, jugador_y, jugador_x + jugador_ancho, jugador_y + jugador_alto)
+
+    # Limpiar mensajes de Game Over (dejando jugador, obstáculos y marcador)
+    for item in canvas.find_all():
+        if item not in (jugador, texto_puntos):
+            canvas.delete(item)
+
+    crear_obstaculo()
+    actualizar_juego()
+
+ventana.bind("r", reiniciar_juego)
+ventana.bind("R", reiniciar_juego)
+
+# Iniciar
+crear_obstaculo()
+actualizar_juego()
+ventana.mainloop()
